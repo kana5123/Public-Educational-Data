@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#03c75a" />
+  <title>OPEN-SCHOOL AI · 학교시설 추천</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@5.0.7/dist/full.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+  <style>
+    html, body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      height: 100%; width: 100%; margin: 0; padding: 0;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    #map { position: absolute; inset: 0; z-index: 0; }
+    .panel-shadow { box-shadow: 0 4px 24px rgba(0,0,0,0.10); }
+    .nv-green { background: #03c75a; }
+    .nv-green-hover:hover { background: #02a350; }
+    .nv-green-text { color: #03c75a; }
+    .nv-border { border-color: #03c75a; }
+
+    /* Markers */
+    .marker-pin {
+      width: 36px; height: 36px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      color: white; font-weight: 700; font-size: 14px;
+      border: 3px solid white; box-shadow: 0 3px 12px rgba(0,0,0,0.35);
+    }
+    .marker-top { background: #03c75a; }
+    .marker-mid { background: #3b82f6; }
+    .marker-low { background: #94a3b8; }
+    .marker-user {
+      background: #ef4444; color: white;
+      border: 3px solid white; box-shadow: 0 3px 12px rgba(239,68,68,0.45);
+      width: 32px; height: 32px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* Chat bubbles */
+    .chat-bubble-user {
+      background: #03c75a; color: white;
+      border-radius: 14px 14px 4px 14px;
+      padding: 9px 13px; max-width: 80%;
+      margin-left: auto; font-size: 13px; line-height: 1.5;
+      word-wrap: break-word;
+      animation: slideIn 0.18s ease-out;
+    }
+    .chat-bubble-bot {
+      background: #f3f4f6; color: #111827;
+      border-radius: 14px 14px 14px 4px;
+      padding: 9px 13px; max-width: 80%;
+      font-size: 13px; line-height: 1.5;
+      word-wrap: break-word;
+      animation: slideIn 0.18s ease-out;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* School card */
+    .school-card {
+      background: white;
+      border-bottom: 1px solid #f3f4f6;
+      padding: 13px 16px;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .school-card:hover { background: #f9fafb; }
+    .school-card:active { background: #f3f4f6; }
+    .badge-open {
+      display: inline-block; background: #03c75a; color: white;
+      font-size: 11px; padding: 3px 9px; border-radius: 12px;
+      margin-right: 4px; margin-bottom: 3px; font-weight: 600;
+    }
+    .badge-closed { background: #fef3c7 !important; color: #92400e !important; }
+    .badge-none { background: #e5e7eb !important; color: #6b7280 !important; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+
+    /* Loading dots */
+    .dots span {
+      display: inline-block; width: 5px; height: 5px;
+      border-radius: 50%; background: #9ca3af;
+      margin: 0 1px; animation: dotPulse 1.2s infinite;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dotPulse {
+      0%, 80%, 100% { opacity: 0.3; }
+      40% { opacity: 1; }
+    }
+
+    /* 모바일 사이드바 backdrop */
+    .backdrop {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.4);
+      z-index: 999;
+    }
+
+    /* Mobile-first 사이드바 */
+    .sidebar {
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      width: 100%;
+      max-width: 420px;
+      background: white;
+      z-index: 1000;
+      box-shadow: 0 0 30px rgba(0,0,0,0.15);
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar.open { transform: translateX(0); }
+
+    /* 데스크탑: 사이드바 = floating panel */
+    @media (min-width: 768px) {
+      .sidebar {
+        top: 16px; left: 16px; bottom: auto;
+        width: 400px;
+        max-height: calc(100vh - 32px);
+        border-radius: 16px;
+        transform: none;
+        box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+      }
+      .sidebar.mobile-only { display: none; }
+      .backdrop { display: none !important; }
+    }
+
+    /* Chatbot panel */
+    .chatbot-panel {
+      position: fixed;
+      bottom: 88px;
+      right: 12px;
+      left: 12px;
+      max-width: calc(100% - 24px);
+      height: 65vh;
+      max-height: 480px;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+      z-index: 1001;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    @media (min-width: 768px) {
+      .chatbot-panel {
+        bottom: 96px; right: 24px; left: auto;
+        width: 380px; max-width: 380px;
+        height: 480px;
+      }
+    }
+
+    /* FAB */
+    .chatbot-fab {
+      position: fixed;
+      bottom: 16px; right: 16px;
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      background: #03c75a;
+      color: white;
+      font-size: 26px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 20px rgba(3,199,90,0.4);
+      z-index: 1000;
+      cursor: pointer;
+      transition: transform 0.15s;
+      border: none;
+    }
+    .chatbot-fab:hover { transform: scale(1.08); }
+    @media (min-width: 768px) {
+      .chatbot-fab { bottom: 24px; right: 24px; width: 64px; height: 64px; font-size: 30px; }
+    }
+
+    /* Mobile menu button (좌측 상단) */
+    .menu-fab {
+      position: fixed;
+      top: 12px; left: 12px;
+      width: 44px; height: 44px;
+      border-radius: 12px;
+      background: white;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 998;
+      cursor: pointer;
+      font-size: 20px;
+      border: none;
+    }
+    @media (min-width: 768px) { .menu-fab { display: none; } }
+
+    /* Leaflet z-index 조정 */
+    .leaflet-control-container { z-index: 500 !important; }
+    .leaflet-popup { z-index: 600 !important; }
+  </style>
+</head>
+<body x-data="openSchoolApp()" x-init="init()">
+  <!-- 풀스크린 지도 -->
+  <div id="map"></div>
+
+  <!-- 모바일 메뉴 버튼 -->
+  <button class="menu-fab" @click="sidebarOpen = !sidebarOpen" :aria-label="sidebarOpen ? '메뉴 닫기' : '메뉴 열기'">
+    <span x-text="sidebarOpen ? '✕' : '☰'"></span>
+  </button>
+
+  <!-- 모바일 backdrop -->
+  <div x-show="sidebarOpen" x-cloak class="backdrop md:hidden" @click="sidebarOpen = false"></div>
+
+  <!-- 사이드바 (네이버 스타일 좌측 패널) -->
+  <aside class="sidebar md:!translate-x-0" :class="sidebarOpen ? 'open' : ''">
+    <!-- Header -->
+    <div class="nv-green text-white px-4 py-3 flex items-center justify-between flex-shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-xl flex-shrink-0">🏫</span>
+        <div class="min-w-0">
+          <div class="text-base font-bold leading-tight truncate">OPEN-SCHOOL AI</div>
+          <div class="text-[11px] opacity-90 leading-tight truncate">학교시설 개방 추천</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <a href="/dashboard"
+           class="text-[11px] bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap"
+           title="정책 대시보드 (Phase 2)">
+          📊 대시보드
+        </a>
+        <button class="md:hidden text-white/90 hover:text-white p-1 ml-1" @click="sidebarOpen = false" aria-label="닫기">✕</button>
+      </div>
+    </div>
+
+    <!-- 위치 표시 -->
+    <div class="px-4 py-3 bg-green-50 border-b border-green-100 flex items-center gap-2 flex-shrink-0">
+      <span class="text-red-500 flex-shrink-0">📍</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[13px] font-semibold text-gray-800 truncate" x-text="userLoc.city"></div>
+        <div class="text-[10px] text-gray-500 truncate">
+          <span x-text="`${userLoc.lat.toFixed(4)}, ${userLoc.lon.toFixed(4)}`"></span>
+          <span class="ml-1 px-1.5 py-0.5 bg-gray-100 rounded text-[9px]" x-text="userLoc.source"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 결과 카드 리스트 -->
+    <div x-show="results.length > 0" class="flex-1 overflow-y-auto min-h-0">
+      <div class="sticky top-0 z-10 px-4 py-2 bg-gray-50 border-b text-[11px] font-semibold text-gray-600 uppercase tracking-wider">
+        <span x-text="`📋 추천 학교 (${results.length})`"></span>
+      </div>
+      <template x-for="r in results" :key="r.rank">
+        <div class="school-card">
+          <div class="flex justify-between items-start gap-2" @click="flyTo(r)">
+            <div class="text-[15px] font-bold text-gray-900 min-w-0 cursor-pointer">
+              <span class="text-green-600 mr-1" x-text="`#${r.rank}`"></span>
+              <span x-text="r.name"></span>
+            </div>
+            <span x-show="r.distance_km !== null"
+                  class="text-[11px] text-green-600 font-bold whitespace-nowrap flex-shrink-0"
+                  x-text="r.distance_km + 'km'"></span>
+          </div>
+          <div class="text-[12px] text-gray-500 mt-1 truncate cursor-pointer" @click="flyTo(r)" x-text="r.address"></div>
+          <div class="mt-2 flex flex-wrap cursor-pointer" @click="flyTo(r)">
+            <template x-for="(state, fac) in r.facilities" :key="fac">
+              <span class="badge-open"
+                    :class="state==='무' ? 'badge-closed' : (state==='시설없음' ? 'badge-none' : '')"
+                    x-text="`${fac} ${state==='유'?'개방':state==='무'?'미개방':'없음'}`"></span>
+            </template>
+          </div>
+          <div class="mt-2 flex justify-end">
+            <button @click.stop="openReservation(r)"
+                    class="text-[11px] nv-green nv-green-hover text-white px-3 py-1 rounded-full font-bold">
+              📅 예약하기
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- 빈 상태 -->
+    <div x-show="results.length === 0 && !loading" class="flex-1 flex items-center justify-center px-6 py-10 text-center text-gray-400 text-sm">
+      <div>
+        <div class="text-5xl mb-3">💬</div>
+        <div>우측 하단 챗봇에서<br/>활동을 검색해보세요</div>
+        <div class="mt-3 text-xs text-gray-400">예: 농구할 곳, 공부할 데</div>
+      </div>
+    </div>
+
+    <!-- 로딩 중 -->
+    <div x-show="loading" class="px-6 py-4 text-center text-sm text-gray-500">
+      <div class="dots inline-block mr-2"><span></span><span></span><span></span></div>
+      검색 중...
+    </div>
+  </aside>
+
+  <!-- 챗봇 패널 -->
+  <div x-show="chatOpen" x-cloak class="chatbot-panel">
+    <div class="nv-green text-white px-4 py-3 flex justify-between items-center flex-shrink-0">
+      <span class="font-bold text-sm">💬 학교시설 추천 챗봇</span>
+      <button class="text-white/80 hover:text-white p-1" @click="chatOpen = false" aria-label="챗봇 닫기">✕</button>
+    </div>
+    <div class="flex-1 overflow-y-auto p-3 space-y-2 bg-white min-h-0" id="chatBox">
+      <div class="chat-bubble-bot">
+        안녕하세요! 어떤 활동을 하실 곳을 찾으세요?
+      </div>
+      <template x-for="msg in chatHistory" :key="msg.id">
+        <div :class="msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-bot'"
+             x-html="msg.content"></div>
+      </template>
+      <div x-show="loading" class="chat-bubble-bot dots">
+        <span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="border-t border-gray-200 p-3 bg-white flex gap-2 flex-shrink-0">
+      <input
+        type="text"
+        x-model="chatInput"
+        @keydown.enter="sendChat()"
+        :disabled="loading"
+        placeholder="예: 농구할 곳"
+        class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-green-500 disabled:bg-gray-100"
+      />
+      <button
+        @click="sendChat()"
+        :disabled="loading || !chatInput.trim()"
+        class="nv-green nv-green-hover text-white px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0">
+        전송
+      </button>
+    </div>
+  </div>
+
+  <!-- 챗봇 플로팅 버튼 -->
+  <button class="chatbot-fab" x-show="!chatOpen" @click="chatOpen = true; sidebarOpen = false" aria-label="챗봇 열기">
+    💬
+  </button>
+
+  <!-- ========== 예약 모달 ========== -->
+  <div x-show="reservation.open" x-cloak
+       class="fixed inset-0 z-[2000] flex items-center justify-center p-4"
+       @click.self="closeReservation()">
+    <div class="absolute inset-0 bg-black/50"></div>
+    <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+      <!-- 모달 헤더 -->
+      <div class="nv-green text-white px-5 py-3 flex justify-between items-center flex-shrink-0">
+        <div class="min-w-0 flex-1">
+          <div class="text-[11px] opacity-90">학교시설 예약</div>
+          <div class="text-base font-bold truncate" x-text="reservation.school?.name"></div>
+        </div>
+        <button class="text-white/90 hover:text-white p-1 ml-2" @click="closeReservation()">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- 학교 정보 -->
+        <div x-show="reservation.school" class="text-xs text-gray-600">
+          📍 <span x-text="reservation.school?.address"></span>
+        </div>
+
+        <!-- 날짜 선택 -->
+        <div>
+          <label class="text-[11px] font-bold text-gray-600 uppercase tracking-wide">날짜</label>
+          <input type="date" x-model="reservation.date" @change="loadAvailability()"
+                 :min="todayStr()"
+                 class="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+        </div>
+
+        <!-- 시설별 시간 슬롯 -->
+        <div x-show="reservation.loading" class="text-center py-6 text-sm text-gray-500">
+          <span class="dots inline-block mr-2"><span></span><span></span><span></span></span>
+          가용 시간 조회 중...
+        </div>
+
+        <div x-show="!reservation.loading" class="space-y-3">
+          <template x-for="(fac, name) in reservation.facilities" :key="name">
+            <div class="border border-gray-200 rounded-xl overflow-hidden"
+                 :class="fac.state === '유' ? '' : 'opacity-60'">
+              <div class="px-3 py-2 bg-gray-50 flex justify-between items-center">
+                <div class="font-bold text-sm" x-text="name"></div>
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold"
+                      :class="fac.state==='유'?'bg-green-100 text-green-800':(fac.state==='무'?'bg-yellow-100 text-yellow-800':'bg-gray-100 text-gray-600')"
+                      x-text="fac.state==='유'?'개방':(fac.state==='무'?'미개방':'시설없음')"></span>
+              </div>
+              <div x-show="fac.state==='유'" class="p-3">
+                <div class="grid grid-cols-7 sm:grid-cols-13 gap-1 mb-2" style="grid-template-columns: repeat(13, minmax(0, 1fr));">
+                  <template x-for="slot in fac.slots" :key="slot.start">
+                    <button
+                      type="button"
+                      class="text-[10px] py-2 rounded border transition-colors"
+                      :class="slotClass(name, slot)"
+                      :disabled="!slot.available"
+                      :title="slot.reserved_by ? `예약: ${slot.reserved_by}` : (slot.available ? '클릭하여 선택' : '예약 불가')"
+                      @click="toggleSlot(name, slot)"
+                      x-text="slot.hour_label">
+                    </button>
+                  </template>
+                </div>
+                <div class="text-[10px] text-gray-500">
+                  <span class="inline-block w-2 h-2 bg-green-500 rounded-sm mr-1"></span>가능
+                  <span class="inline-block w-2 h-2 bg-green-200 rounded-sm ml-2 mr-1"></span>선택중
+                  <span class="inline-block w-2 h-2 bg-red-300 rounded-sm ml-2 mr-1"></span>예약됨
+                  <span class="inline-block w-2 h-2 bg-gray-200 rounded-sm ml-2 mr-1"></span>지난시간
+                </div>
+              </div>
+              <div x-show="fac.state!=='유'" class="px-3 py-3 text-[12px] text-gray-500">
+                <span x-show="fac.state==='무'">개방되지 않은 시설입니다.</span>
+                <span x-show="fac.state==='시설없음' || !fac.state">보유하지 않은 시설입니다.</span>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- 선택 시간 + 폼 -->
+        <div x-show="reservation.selection.facility" class="border-2 nv-border rounded-xl p-4 bg-green-50/50">
+          <div class="text-sm font-bold mb-3">
+            ✅ 선택: <span x-text="reservation.selection.facility"></span>
+            <span x-text="reservation.selection.startLabel"></span> ~ <span x-text="reservation.selection.endLabel"></span>
+            <span class="text-green-600 ml-1" x-text="`(${reservation.selection.hours}시간)`"></span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            <input type="text" placeholder="이름 *" x-model="reservation.form.user_name" required
+                   class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-green-500" />
+            <input type="tel" placeholder="연락처" x-model="reservation.form.user_phone"
+                   class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-green-500" />
+            <input type="number" placeholder="인원수" x-model.number="reservation.form.party_size" min="1" max="100"
+                   class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-green-500" />
+            <input type="text" placeholder="사용 목적 (예: 농구)" x-model="reservation.form.purpose"
+                   class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-green-500" />
+          </div>
+          <div x-show="reservation.error" class="mt-2 text-xs text-red-600" x-text="reservation.error"></div>
+          <div x-show="reservation.success" class="mt-2 text-xs text-green-700 font-semibold" x-text="reservation.success"></div>
+        </div>
+      </div>
+
+      <!-- 모달 푸터 -->
+      <div class="px-5 py-3 border-t border-gray-200 flex justify-between items-center gap-2 flex-shrink-0 bg-gray-50">
+        <div class="text-xs text-orange-600 font-semibold" x-text="submitDisabledReason()"></div>
+        <div class="flex gap-2">
+          <button class="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-100"
+                  @click="closeReservation()">닫기</button>
+          <button class="nv-green nv-green-hover text-white px-5 py-2 rounded-lg text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  :disabled="!canSubmit() || reservation.submitting"
+                  @click="submitReservation()">
+            <span x-show="!reservation.submitting">📅 예약 확정</span>
+            <span x-show="reservation.submitting">처리 중...</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function openSchoolApp() {
+      return {
+        userLoc: { lat: 37.5635, lon: 127.0364, city: "서울특별시 성동구", source: "고정" },
+        sidebarOpen: window.innerWidth >= 768,
+        chatOpen: window.innerWidth >= 768,
+        chatHistory: [],
+        chatInput: "",
+        loading: false,
+        results: [],
+        activeFacilities: [],
+        sessionId: null,
+        map: null,
+        markers: [],
+        userMarker: null,
+        reservation: {
+          open: false,
+          loading: false,
+          submitting: false,
+          school: null,        // {name, address, lat, lon}
+          date: "",            // YYYY-MM-DD
+          facilities: {},      // {name: {state, slots}}
+          selection: { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 },
+          form: { user_name: "", user_phone: "", party_size: 1, purpose: "" },
+          error: "", success: "",
+        },
+
+        async init() {
+          this.sessionId = this.makeSessionId();
+          this.map = L.map('map', { zoomControl: false }).setView([this.userLoc.lat, this.userLoc.lon], 13);
+          L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+          L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap, © CARTO', maxZoom: 19,
+          }).addTo(this.map);
+
+          this.renderUserMarker();
+          window.addEventListener('resize', () => {
+            this.map.invalidateSize();
+            if (window.innerWidth >= 768) this.sidebarOpen = true;
+          });
+          // 팝업 내 예약 버튼 트리거
+          window.__openResv = (idx) => {
+            const r = this.results[idx];
+            if (r) this.openReservation(r);
+          };
+
+          try {
+            const r = await fetch('/api/user-location');
+            if (r.ok) {
+              const d = await r.json();
+              this.userLoc = d;
+              this.map.setView([d.lat, d.lon], 13);
+              this.renderUserMarker();
+            }
+          } catch (e) { console.warn(e); }
+        },
+
+        makeSessionId() {
+          let sid = localStorage.getItem('openschool_sid');
+          if (!sid) {
+            sid = 'sid_' + Math.random().toString(36).substring(2, 11);
+            localStorage.setItem('openschool_sid', sid);
+          }
+          return sid;
+        },
+
+        renderUserMarker() {
+          if (this.userMarker) this.map.removeLayer(this.userMarker);
+          this.userMarker = L.marker([this.userLoc.lat, this.userLoc.lon], {
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="marker-user">📍</div>',
+              iconSize: [32, 32], iconAnchor: [16, 16],
+            }),
+          }).addTo(this.map).bindPopup(`📍 ${this.escapeHtml(this.userLoc.city)}`);
+        },
+
+        clearMarkers() {
+          this.markers.forEach(m => this.map.removeLayer(m));
+          this.markers = [];
+        },
+
+        async sendChat() {
+          const text = this.chatInput.trim();
+          if (!text || this.loading) return;
+          this.chatHistory.push({ id: Date.now(), role: 'user', content: this.escapeHtml(text) });
+          this.chatInput = "";
+          this.loading = true;
+          this.scrollChat();
+          try {
+            const res = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text, session_id: this.sessionId }),
+            });
+            const data = await res.json();
+            this.results = data.results || [];
+            this.activeFacilities = data.active_facilities || [];
+            if (data.user_location) {
+              this.userLoc = {
+                lat: data.user_location.lat, lon: data.user_location.lon,
+                city: data.user_location.label, source: '검색',
+              };
+              this.renderUserMarker();
+              this.map.setView([data.user_location.lat, data.user_location.lon], 13);
+            }
+            this.chatHistory.push({
+              id: Date.now()+1, role: 'bot',
+              content: data.bot_message || '결과를 가져왔습니다.',
+            });
+            this.renderResultMarkers();
+            // 모바일에서 결과 확인 위해 사이드바 자동 열기
+            if (window.innerWidth < 768 && this.results.length > 0) {
+              this.chatOpen = false;
+              this.sidebarOpen = true;
+            }
+          } catch (e) {
+            this.chatHistory.push({
+              id: Date.now()+1, role: 'bot',
+              content: '오류: ' + this.escapeHtml(e.message),
+            });
+          }
+          this.loading = false;
+          this.scrollChat();
+        },
+
+        renderResultMarkers() {
+          this.clearMarkers();
+          this.results.forEach((r, i) => {
+            if (!r.lat || !r.lon) return;
+            const cls = i < 3 ? 'marker-top' : (i < 6 ? 'marker-mid' : 'marker-low');
+            const marker = L.marker([r.lat, r.lon], {
+              icon: L.divIcon({
+                className: '',
+                html: `<div class="marker-pin ${cls}">${r.rank}</div>`,
+                iconSize: [36, 36], iconAnchor: [18, 18],
+              }),
+            }).addTo(this.map).bindPopup(
+              `<div style="font-family:Pretendard;min-width:220px">
+                <b style="font-size:14px">${this.escapeHtml(r.name)}</b><br>
+                <span style="color:#6b7280;font-size:11px">${this.escapeHtml(r.address)}</span>
+                ${r.distance_km !== null ? `<br><span style="color:#03c75a;font-weight:700;font-size:12px">${r.distance_km}km</span>` : ''}
+                <br>
+                <button onclick="window.__openResv(${r.rank-1})" style="margin-top:8px;background:#03c75a;color:white;padding:5px 12px;border:none;border-radius:999px;font-weight:700;font-size:11px;cursor:pointer;">📅 예약하기</button>
+              </div>`
+            );
+            this.markers.push(marker);
+          });
+          if (this.markers.length > 0) {
+            const grp = L.featureGroup([this.userMarker, ...this.markers]);
+            this.map.fitBounds(grp.getBounds(), { padding: [60, 60], maxZoom: 14 });
+          }
+        },
+
+        flyTo(r) {
+          if (r.lat && r.lon) {
+            this.map.flyTo([r.lat, r.lon], 16, { duration: 0.6 });
+            const target = this.markers[r.rank - 1];
+            if (target) setTimeout(() => target.openPopup(), 650);
+            if (window.innerWidth < 768) this.sidebarOpen = false;
+          }
+        },
+
+        scrollChat() {
+          this.$nextTick(() => {
+            const el = document.getElementById('chatBox');
+            if (el) el.scrollTop = el.scrollHeight;
+          });
+        },
+
+        escapeHtml(s) {
+          return String(s||'').replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
+        },
+
+        // =========== 예약 ===========
+        todayStr() {
+          const d = new Date();
+          return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        },
+
+        async openReservation(school) {
+          // school = recommend 결과 1개 또는 직접 검색
+          this.reservation.school = { name: school.name, address: school.address || "", lat: school.lat, lon: school.lon };
+          this.reservation.date = this.todayStr();
+          this.reservation.facilities = {};
+          this.reservation.selection = { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 };
+          this.reservation.error = ""; this.reservation.success = "";
+          this.reservation.open = true;
+          await this.loadAvailability();
+        },
+
+        closeReservation() {
+          this.reservation.open = false;
+        },
+
+        async loadAvailability() {
+          if (!this.reservation.school) return;
+          this.reservation.loading = true;
+          this.reservation.selection = { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 };
+          try {
+            const r = await fetch(`/api/availability/batch?school=${encodeURIComponent(this.reservation.school.name)}&date=${this.reservation.date}`);
+            const d = await r.json();
+            this.reservation.facilities = d.facilities || {};
+          } catch (e) {
+            this.reservation.error = '가용 시간 조회 실패: ' + e.message;
+          }
+          this.reservation.loading = false;
+        },
+
+        slotClass(facName, slot) {
+          const sel = this.reservation.selection;
+          if (!slot.available) {
+            return slot.reserved_by ? 'bg-red-100 text-red-700 border-red-200 cursor-not-allowed'
+                                     : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed';
+          }
+          // 선택 중인 범위인지
+          if (sel.facility === facName && sel.start && sel.end) {
+            if (slot.start >= sel.start && slot.end <= sel.end) {
+              return 'bg-green-300 text-green-900 border-green-500 font-bold';
+            }
+          }
+          if (sel.facility === facName && sel.start === slot.start) {
+            return 'bg-green-200 text-green-900 border-green-500 font-bold';
+          }
+          return 'bg-white hover:bg-green-50 text-gray-700 border-gray-300 cursor-pointer';
+        },
+
+        toggleSlot(facName, slot) {
+          if (!slot.available) return;
+          const sel = this.reservation.selection;
+          this.reservation.error = '';
+
+          // 다른 시설 / 첫 클릭 → 시작 슬롯 설정 (1시간 기본)
+          if (sel.facility !== facName || sel.start === null) {
+            this.reservation.selection = {
+              facility: facName,
+              start: slot.start, end: slot.end,
+              startLabel: slot.hour_label, endLabel: this.endLabelOf(slot),
+              hours: 1,
+            };
+            if (!this.reservation.form.purpose) {
+              this.reservation.form.purpose = facName + " 이용";
+            }
+            return;
+          }
+
+          // 같은 시설 두 번째 클릭 = 같은 슬롯이면 해제
+          if (slot.start === sel.start && slot.end === sel.end) {
+            this.reservation.selection = { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 };
+            return;
+          }
+
+          // 시작보다 더 이른 슬롯 → 시작 갱신
+          if (slot.start < sel.start) {
+            sel.start = slot.start;
+            sel.startLabel = slot.hour_label;
+          } else {
+            // 끝 갱신 (선택한 슬롯까지)
+            sel.end = slot.end;
+            sel.endLabel = this.endLabelOf(slot);
+          }
+
+          // 범위 안에 예약 불가 슬롯 있는지
+          const slots = (this.reservation.facilities[facName] || {}).slots || [];
+          const between = slots.filter(s => s.start >= sel.start && s.end <= sel.end);
+          if (between.some(s => !s.available)) {
+            this.reservation.error = '선택 범위에 예약 불가 시간이 포함됨. 다시 선택해주세요.';
+            this.reservation.selection = { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 };
+            return;
+          }
+          const s = new Date(sel.start); const e = new Date(sel.end);
+          sel.hours = Math.round((e - s) / 3600000);
+        },
+
+        endLabelOf(slot) {
+          const d = new Date(slot.end);
+          return `${String(d.getHours()).padStart(2,'0')}:00`;
+        },
+
+        canSubmit() {
+          const r = this.reservation;
+          return !!(r.selection.facility && r.selection.start && r.selection.end
+                    && r.form.user_name && r.form.user_name.trim());
+        },
+
+        submitDisabledReason() {
+          const r = this.reservation;
+          if (!r.selection.facility) return '시간을 먼저 선택해주세요';
+          if (!r.form.user_name || !r.form.user_name.trim()) return '이름을 입력해주세요';
+          return '';
+        },
+
+        async submitReservation() {
+          if (!this.canSubmit()) {
+            this.reservation.error = this.submitDisabledReason();
+            return;
+          }
+          this.reservation.submitting = true;
+          this.reservation.error = ''; this.reservation.success = '';
+          const body = {
+            school_name: this.reservation.school.name,
+            school_address: this.reservation.school.address || '',
+            facility: this.reservation.selection.facility,
+            user_name: this.reservation.form.user_name.trim(),
+            user_phone: this.reservation.form.user_phone || '',
+            party_size: parseInt(this.reservation.form.party_size) || 1,
+            purpose: this.reservation.form.purpose || '',
+            start_time: this.reservation.selection.start,
+            end_time: this.reservation.selection.end,
+            session_id: this.sessionId,
+          };
+          console.log('[예약 요청]', body);
+          try {
+            const r = await fetch('/api/reservations', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const data = await r.json().catch(() => ({}));
+            console.log('[예약 응답]', r.status, data);
+            if (!r.ok) {
+              this.reservation.error = `[${r.status}] ${data.detail || '예약 실패'}`;
+            } else {
+              this.reservation.success = `✅ 예약 완료! (예약번호 #${data.reservation.id})`;
+              await this.loadAvailability();
+              // 선택 초기화 (다음 예약 가능)
+              this.reservation.selection = { facility: null, start: null, end: null, startLabel: "", endLabel: "", hours: 0 };
+              setTimeout(() => { this.reservation.success = ''; }, 5000);
+            }
+          } catch (e) {
+            this.reservation.error = '네트워크 오류: ' + e.message;
+            console.error(e);
+          }
+          this.reservation.submitting = false;
+        },
+      };
+    }
+  </script>
+</body>
+</html>
